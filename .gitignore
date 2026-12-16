@@ -31,3 +31,6 @@ mlflow.db
 .venv/
 
 .venv/
+
+# keep the result CSVs that the dashboard reads
+!artifacts/graphs/*.csv

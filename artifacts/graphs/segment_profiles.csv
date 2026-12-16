@@ -1,3 +1,3 @@
-Cluster,Recency,Frequency,Monetary,Days_Since_Purchase,Purchase_Rate,Unique_Products,Avg_Basket_Size,Return_Rate,Max_Single_Order,Monetary_Percentile,N,Pct
-0,66.26,1.09,138.32,107.07,0.01,32.66,167.52,0.0,346.14,0.46,2793,82.9
-1,192.68,6.76,619.27,36.57,0.03,133.53,402.27,0.0,1226.21,0.82,577,17.1
+Cluster,Recency,Frequency,Monetary,Days_Since_Purchase,Purchase_Rate,Unique_Products,Avg_Basket_Size,Return_Rate,Max_Single_Order,Monetary_Percentile,N,Pct,Segment_Name
+0,65.8,1.07,136.9,107.35,0.01,32.41,166.64,0.1,343.59,0.45,2777,82.4,Regular Customers
+1,191.4,6.67,612.95,37.16,0.03,132.0,400.07,0.17,1214.41,0.82,593,17.6,High-Value Customers
