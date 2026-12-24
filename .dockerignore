@@ -1,49 +1,22 @@
-# ===========================================================================
-# .dockerignore — exclude files from Docker build context
-# ===========================================================================
-
-# Python cache
+.git
+.gitignore
+.venv/
+venv/
+venv311/
 __pycache__/
 *.pyc
-*.pyo
-*.pyd
-.Python
-*.egg-info/
-
-# Virtual environments
-venv/
-env/
-.venv/
-
-# Jupyter / notebooks
-notebooks/
-*.ipynb
-.ipynb_checkpoints/
-
-# Data files (large, not needed in container)
+.pytest_cache/
+.devcontainer/
 data/
-*.csv
-*.xlsx
-
-# MLflow
 mlruns/
 mlflow.db
-
-# Git
-.git/
-.gitignore
-
-# Tests (not needed in production image)
+notebooks/
 tests/
-
-# Development tools
-.vscode/
-.idea/
-*.log
-
-# Streamlit app (API container only needs FastAPI)
-streamlit_app.py
-
-# Docs
-README.md
 assets/
+README.md
+streamlit_app.py
+artifacts/graphs/
+artifacts/models/*_full.pkl
+artifacts/models/richer_seg_bundle.pkl
+artifacts/models/association_rules_bundle.pkl
+*.ipynb

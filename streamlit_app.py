@@ -1,8 +1,10 @@
 """
-Customer Intelligence Platform v3.1.0
+Customer Intelligence Platform v3.3.0
 ======================================
-Visual refresh — cleaner, more professional appearance.
-All functions and logic identical to v3.0.0.
+Visual redesign: bright light theme, one colour family per tab, gradient banners,
+card-style KPIs, pill tabs and bold buttons. The prediction logic is identical to v3.2.0.
+
+Requires Streamlit >= 1.50 (width="stretch") and the theme file .streamlit/config.toml.
 """
 
 import os, io, sys, warnings, logging
@@ -17,6 +19,7 @@ from pathlib import Path
 
 warnings.filterwarnings("ignore")
 logging.getLogger("shap").setLevel(logging.ERROR)
+logger = logging.getLogger("clv_app")
 
 try:
     import shap
@@ -38,23 +41,39 @@ SEGMENT_P20  = 150.0
 SEGMENT_P80  = 1_200.0
 LOG_PRED_MAX = 12.0
 
-RISK_COLOURS = {
-    "🔴 High":   "#E63946",
-    "🟡 Medium": "#F4A261",
-    "🟢 Low":    "#2A9D8F",
-}
-SEG_COLOURS = {
-    "🏆 Champions":          "#FFD700",
-    "🐋 Dormant Whales":      "#5C4DB1",
-    "📈 Growing Mid-Tier":    "#2A9D8F",
-    "🔁 High-Freq Low-Value": "#F4A261",
-    "💤 Lost Customers":      "#E63946",
-    "🐋 Loyal Customers":     "#5C4DB1",
-    "👥 Champions":           "#2E86AB",
-    "Champions":              "#2E86AB",
-    "Loyal Customers":        "#5C4DB1",
+# One colour family per tab:  (main colour, light end of the gradient)
+THEME = {
+    "intel": ("#6C5CE7", "#A29BFE"),   # violet
+    "seg":   ("#0F9D9A", "#2BC4B8"),   # teal
+    "anom":  ("#F2545B", "#FF8A5B"),   # coral
+    "prod":  ("#F97316", "#FBBF24"),   # orange
+    "batch": ("#2F80ED", "#56CCF2"),   # blue
 }
 
+RISK_COLOURS = {
+    "🔴 High":    "#E63946",
+    "🟡 Medium":  "#F59E0B",
+    "🟢 Low":     "#10B981",
+    "⚪ Unknown": "#8892a4",
+}
+SEG_COLOURS = {
+    "High-Value Customers":   "#6C5CE7",
+    "Regular Customers":      "#0F9D9A",
+    "Mid-Value Customers":    "#2F80ED",
+    "Low-Value Customers":    "#F97316",
+    # names used by older bundles
+    "Champions":              "#0F9D9A",
+    "Loyal Customers":        "#6C5CE7",
+    "🏆 Champions":           "#F59E0B",
+    "🐋 Dormant Whales":      "#6C5CE7",
+    "📈 Growing Mid-Tier":    "#0F9D9A",
+    "🔁 High-Freq Low-Value": "#F97316",
+    "💤 Lost Customers":      "#E63946",
+    "🐋 Loyal Customers":     "#6C5CE7",
+    "👥 Champions":           "#0F9D9A",
+}
+
+# Typical values used for any feature that is not supplied (batch uploads).
 FEATURE_DEFAULTS = {
     "Recency": 365.0, "Frequency": 4.0, "Monetary": 300.0,
     "Prob_Pred_Txn": 1.5, "Prob_Pred_Val": 280.0, "Prob_Alive": 0.65,
@@ -66,7 +85,7 @@ FEATURE_DEFAULTS = {
 }
 
 # =============================================================================
-# CSS — clean, minimal, professional
+# Page config + CSS (light theme, colourful sections)
 # =============================================================================
 st.set_page_config(
     page_title="Customer Intelligence Platform",
@@ -77,117 +96,159 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-    /* ── Global ── */
-    .block-container { padding-top: 1.5rem; padding-bottom: 2rem; }
+    :root {
+        --ink: #1F2A44;
+        --muted: #6B7690;
+        --line: #E4E8F2;
+        --card: #FFFFFF;
+    }
 
-    /* ── Cards ── */
+    /* ── Page ── */
+    .stApp { background: linear-gradient(180deg, #F6F7FB 0%, #EDF0FA 100%); color: var(--ink); }
+    .block-container { padding-top: 1.2rem; padding-bottom: 2.5rem; max-width: 1280px; }
+    h1, h2, h3, h4, h5 { color: var(--ink); }
+
+    /* ── Title ── */
+    .app-title {
+        font-size: 2.2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; line-height: 1.15;
+        background: linear-gradient(90deg, #6C5CE7 0%, #0F9D9A 38%, #F2545B 72%, #F97316 100%);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .app-sub { color: var(--muted); margin: 4px 0 10px 0; font-size: 1rem; }
+    .chip {
+        display: inline-block; padding: 4px 12px; border-radius: 999px; margin: 0 6px 6px 0;
+        font-size: 0.78rem; font-weight: 700; color: #fff;
+    }
+
+    /* ── Tab banners & section titles ── */
+    .banner {
+        border-radius: 18px; padding: 20px 26px; margin: 8px 0 18px 0; color: #fff;
+        box-shadow: 0 10px 24px rgba(31, 42, 68, 0.14);
+    }
+    .banner-title { font-size: 1.5rem; font-weight: 800; color: #fff; line-height: 1.2; }
+    .banner-sub   { font-size: 0.95rem; color: rgba(255,255,255,0.93); margin-top: 4px; }
+    .sec { display: flex; align-items: center; gap: 10px; margin: 24px 0 10px 0;
+           font-weight: 800; font-size: 1.08rem; color: var(--ink); }
+    .sec .bar { width: 6px; height: 22px; border-radius: 4px; display: inline-block; }
+
+    /* ── KPI cards ── */
     .kpi-card {
-        background: #16213e;
-        border-radius: 10px;
-        padding: 18px 20px;
-        border-left: 3px solid #5C4DB1;
-        margin-bottom: 10px;
+        background: var(--card); border-radius: 14px; padding: 16px 18px; margin-bottom: 10px;
+        border: 1px solid var(--line); border-top: 4px solid #6C5CE7;
+        box-shadow: 0 4px 14px rgba(31, 42, 68, 0.07);
     }
-    .kpi-card .label {
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: #8892a4;
-        margin-bottom: 4px;
-    }
-    .kpi-card .value {
-        font-size: 1.6rem;
-        font-weight: 700;
-        color: #ffffff;
-        line-height: 1.2;
-    }
-    .kpi-card .sub {
-        font-size: 0.78rem;
-        color: #8892a4;
-        margin-top: 3px;
-    }
+    .kpi-card .label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+                       color: var(--muted); font-weight: 700; margin-bottom: 4px; }
+    .kpi-card .value { font-size: 1.75rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
+    .kpi-card .sub   { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
 
-    /* ── Result card ── */
+    /* ── Result cards ── */
     .result-card {
-        background: #0f3460;
-        border-radius: 10px;
-        padding: 20px;
-        height: 100%;
+        border-radius: 16px; padding: 18px 20px; height: 100%;
+        border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(31, 42, 68, 0.09);
     }
-    .result-card .card-title {
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        color: #8892a4;
-        margin-bottom: 8px;
-    }
-    .result-card .card-value {
-        font-size: 1.8rem;
-        font-weight: 700;
-        color: white;
-    }
-    .result-card .card-sub {
-        font-size: 0.8rem;
-        color: #8892a4;
-        margin-top: 4px;
-    }
+    .result-card .card-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em;
+                               color: var(--muted); font-weight: 700; margin-bottom: 8px; }
+    .result-card .card-value { font-size: 1.75rem; font-weight: 800; line-height: 1.2; }
+    .result-card .card-sub   { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
 
-    /* ── Flag pill ── */
-    .flag-pill {
-        display: inline-block;
-        padding: 3px 10px;
-        border-radius: 20px;
-        font-size: 0.75rem;
-        font-weight: 600;
-        margin: 3px;
-    }
+    /* ── Flag pills ── */
+    .flag-pill { display: inline-block; padding: 5px 13px; border-radius: 999px;
+                 font-size: 0.78rem; font-weight: 700; margin: 3px; }
+    .flags-label { color: var(--muted); font-size: 0.75rem; text-transform: uppercase;
+                   letter-spacing: 0.08em; font-weight: 700; }
 
-    /* ── Rec card ── */
+    /* ── Recommendation cards ── */
     .rec-item {
-        background: #16213e;
-        border-left: 3px solid #2A9D8F;
-        border-radius: 6px;
-        padding: 10px 14px;
-        margin: 6px 0;
+        background: var(--card); border-radius: 12px; padding: 12px 16px; margin: 8px 0;
+        border: 1px solid var(--line); border-left: 6px solid #F97316;
+        box-shadow: 0 3px 10px rgba(31, 42, 68, 0.06);
     }
-    .rec-item .rec-name { color: white; font-weight: 600; font-size: 0.9rem; }
-    .rec-item .rec-stats { color: #8892a4; font-size: 0.78rem; margin-top: 2px; }
+    .rec-item .rec-name  { color: var(--ink); font-weight: 800; font-size: 0.95rem; }
+    .rec-item .rec-stats { color: var(--muted); font-size: 0.8rem; margin-top: 3px; }
 
-    /* ── Divider ── */
-    .section-divider {
-        border: none;
-        border-top: 1px solid #1e2d4a;
-        margin: 20px 0;
-    }
+    .section-divider { border: none; border-top: 1px solid var(--line); margin: 22px 0; }
 
-    /* ── Tabs ── */
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 4px;
-        border-bottom: 1px solid #1e2d4a;
-    }
+    /* ── Tabs: coloured pills ── */
+    .stTabs [data-baseweb="tab-list"] { gap: 8px; border-bottom: 0; background: transparent; padding-bottom: 6px; }
     .stTabs [data-baseweb="tab"] {
-        padding: 8px 18px;
-        font-size: 0.85rem;
-        font-weight: 500;
-        border-radius: 6px 6px 0 0;
+        padding: 10px 20px; height: auto; border-radius: 999px; background: #FFFFFF;
+        border: 1px solid var(--line); color: var(--ink); font-weight: 700;
+        box-shadow: 0 2px 6px rgba(31, 42, 68, 0.05);
     }
+    .stTabs [data-baseweb="tab"] p { color: inherit; margin: 0; font-size: 0.92rem; font-weight: 700; }
+    .stTabs [data-baseweb="tab-highlight"], .stTabs [data-baseweb="tab-border"] { display: none; }
+    .stTabs [data-baseweb="tab-list"] button:nth-of-type(1)[aria-selected="true"] {
+        background: linear-gradient(135deg, #6C5CE7, #A29BFE); color: #fff; border-color: transparent;
+        box-shadow: 0 6px 14px rgba(108, 92, 231, 0.40); }
+    .stTabs [data-baseweb="tab-list"] button:nth-of-type(2)[aria-selected="true"] {
+        background: linear-gradient(135deg, #0F9D9A, #2BC4B8); color: #fff; border-color: transparent;
+        box-shadow: 0 6px 14px rgba(15, 157, 154, 0.40); }
+    .stTabs [data-baseweb="tab-list"] button:nth-of-type(3)[aria-selected="true"] {
+        background: linear-gradient(135deg, #F2545B, #FF8A5B); color: #fff; border-color: transparent;
+        box-shadow: 0 6px 14px rgba(242, 84, 91, 0.40); }
+    .stTabs [data-baseweb="tab-list"] button:nth-of-type(4)[aria-selected="true"] {
+        background: linear-gradient(135deg, #F97316, #FBBF24); color: #fff; border-color: transparent;
+        box-shadow: 0 6px 14px rgba(249, 115, 22, 0.40); }
+    .stTabs [data-baseweb="tab-list"] button:nth-of-type(5)[aria-selected="true"] {
+        background: linear-gradient(135deg, #2F80ED, #56CCF2); color: #fff; border-color: transparent;
+        box-shadow: 0 6px 14px rgba(47, 128, 237, 0.40); }
+
+    /* ── Buttons ── */
+    button[kind="secondary"], [data-testid="stBaseButton-secondary"] {
+        border-radius: 12px; border: 2px solid #6C5CE7; color: #6C5CE7; font-weight: 700; background: #FFFFFF;
+    }
+    button[kind="primary"], [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #6C5CE7 0%, #8E7CFF 100%); color: #FFFFFF; border: 0;
+        border-radius: 14px; padding: 0.8rem 1.4rem; font-weight: 800; font-size: 1.02rem;
+        box-shadow: 0 8px 18px rgba(108, 92, 231, 0.38); transition: transform .15s ease, box-shadow .15s ease;
+    }
+    button[kind="primary"] p, [data-testid="stBaseButton-primary"] p { color: #FFFFFF; font-weight: 800; }
+    button[kind="primary"]:hover, [data-testid="stBaseButton-primary"]:hover {
+        transform: translateY(-2px); filter: brightness(1.07); box-shadow: 0 12px 24px rgba(108, 92, 231, 0.45); color: #fff;
+    }
+    /* per-tab button colours */
+    [id$="-tabpanel-1"] button[kind="primary"], [id$="-tabpanel-1"] [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #0F9D9A, #2BC4B8); box-shadow: 0 8px 18px rgba(15, 157, 154, 0.38); }
+    [id$="-tabpanel-2"] button[kind="primary"], [id$="-tabpanel-2"] [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #F2545B, #FF8A5B); box-shadow: 0 8px 18px rgba(242, 84, 91, 0.38); }
+    [id$="-tabpanel-2"] button[kind="secondary"], [id$="-tabpanel-2"] [data-testid="stBaseButton-secondary"] {
+        border-color: #F2545B; color: #F2545B; }
+    [id$="-tabpanel-3"] button[kind="primary"], [id$="-tabpanel-3"] [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #F97316, #FBBF24); box-shadow: 0 8px 18px rgba(249, 115, 22, 0.38); }
+    [id$="-tabpanel-3"] button[kind="secondary"], [id$="-tabpanel-3"] [data-testid="stBaseButton-secondary"] {
+        border-color: #F97316; color: #F97316; }
+    [id$="-tabpanel-4"] button[kind="primary"], [id$="-tabpanel-4"] [data-testid="stBaseButton-primary"] {
+        background: linear-gradient(135deg, #2F80ED, #56CCF2); box-shadow: 0 8px 18px rgba(47, 128, 237, 0.38); }
+
+    /* ── Images, tables, boxes ── */
+    [data-testid="stImage"] img { border-radius: 12px; border: 1px solid var(--line);
+                                  box-shadow: 0 4px 14px rgba(31, 42, 68, 0.09); }
+    [data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+    [data-testid="stExpander"] { background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; }
+    [data-testid="stMetric"] { background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+    [data-testid="stFileUploader"] section { border: 2px dashed #2F80ED; border-radius: 14px; background: #F2F8FF; }
 
     /* ── Sidebar ── */
-    [data-testid="stSidebar"] { background: #0a1628; }
-    [data-testid="stSidebar"] .stMarkdown { color: #c8d0dc; }
-
-    /* ── Metrics ── */
-    [data-testid="stMetric"] {
-        background: #16213e;
-        border-radius: 8px;
-        padding: 12px 16px;
-    }
+    [data-testid="stSidebar"] { background: linear-gradient(180deg, #FFFFFF 0%, #EEF1FF 100%); border-right: 1px solid var(--line); }
+    .side-title { font-size: 1.3rem; font-weight: 800; color: var(--ink); line-height: 1.2; }
+    .side-ver   { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px;
+                  background: linear-gradient(135deg, #6C5CE7, #A29BFE); color: #fff; font-size: 0.74rem; font-weight: 700; }
+    .side-head  { margin: 18px 0 6px 0; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em;
+                  font-weight: 800; color: var(--muted); }
+    .side-chip  { padding: 7px 10px; border-radius: 10px; margin: 5px 0; font-size: 0.82rem; font-weight: 700;
+                  background: #FFFFFF; border: 1px solid var(--line); }
+    .side-chip.ok   { border-left: 5px solid #10B981; color: #065F46; }
+    .side-chip.wait { border-left: 5px solid #9CA3AF; color: #6B7280; }
+    .tier { display: inline-block; padding: 4px 11px; border-radius: 999px; margin: 3px 4px 3px 0;
+            font-size: 0.76rem; font-weight: 800; color: #fff; }
+    .side-foot { margin-top: 18px; color: #8A93A8; font-size: 0.75rem; }
 </style>
 """, unsafe_allow_html=True)
 
 
 # =============================================================================
-# Cached Loaders  (identical to v3.0.0)
+# Cached Loaders
 # =============================================================================
 
 @st.cache_resource(show_spinner="Loading models…")
@@ -229,7 +290,7 @@ def _img(name):
 
 
 # =============================================================================
-# Helpers  (identical to v3.0.0)
+# Helpers
 # =============================================================================
 
 def _build_row(overrides):
@@ -238,16 +299,18 @@ def _build_row(overrides):
 def _predict_clv(model, row):
     log_pred = float(np.clip(model.predict(row), 0, LOG_PRED_MAX)[0])
     dollar   = float(np.expm1(log_pred))
+    # NOTE: the range is an indicative +-15% band, not a statistical confidence interval.
     return {"log": log_pred, "dollar": dollar,
             "low": max(0.0, dollar * 0.85), "high": dollar * 1.15}
 
 def _clv_tier(dollar):
     if dollar < 0.01:          return "💤 Churned",  "#E63946"
-    elif dollar < SEGMENT_P20: return "📉 Low",       "#F4A261"
-    elif dollar < SEGMENT_P80: return "💰 Mid",       "#2E86AB"
-    else:                      return "🐋 Whale",     "#5C4DB1"
+    elif dollar < SEGMENT_P20: return "📉 Low",       "#F97316"
+    elif dollar < SEGMENT_P80: return "💰 Mid",       "#2F80ED"
+    else:                      return "🐋 Whale",     "#6C5CE7"
 
 def _assign_cluster(row_df, bundle):
+    """Segment of ONE customer (row_df has one row). Returns (cluster_id, name)."""
     if bundle is None:
         return None, "Unknown"
     try:
@@ -257,37 +320,94 @@ def _assign_cluster(row_df, bundle):
         kmeans = bundle["kmeans"]
         labels = bundle.get("segment_labels", {})
         avail  = [c for c in cols if c in row_df.columns]
-        X      = row_df[avail].fillna(0).values.astype(np.float32)
-        Xs     = scaler.transform(X)
+        Xs     = scaler.transform(row_df[avail].fillna(0))
         if pca is not None:
             Xs = pca.transform(Xs)
-        cid  = int(kmeans.predict(Xs)[0])
+        cid = int(kmeans.predict(Xs)[0])
         return cid, labels.get(cid, f"Cluster {cid}")
     except Exception:
+        logger.exception("Segment assignment failed")
         return None, "Unknown"
 
-def _score_anomaly(bundle, feature_dict):
+def _assign_clusters_batch(df, bundle):
+    """Segment names for MANY customers at once (vectorised)."""
     if bundle is None:
-        return {"score": 0.0, "risk": "🟢 Low", "is_anomaly": False}
+        return ["Unknown"] * len(df)
+    try:
+        cols   = bundle["cols_used"]
+        scaler = bundle["scaler"]
+        pca    = bundle.get("pca")
+        kmeans = bundle["kmeans"]
+        labels = bundle.get("segment_labels", {})
+        avail  = [c for c in cols if c in df.columns]
+        Xs     = scaler.transform(df[avail].fillna(0))
+        if pca is not None:
+            Xs = pca.transform(Xs)
+        ids = kmeans.predict(Xs)
+        return [labels.get(int(i), f"Cluster {int(i)}") for i in ids]
+    except Exception:
+        logger.exception("Batch segment assignment failed")
+        return ["Unknown"] * len(df)
+
+def _normalise_if_score(raw, bundle):
+    """
+    Scales raw Isolation Forest scores (higher = more anomalous) to [0, 1] with the
+    SAME min/max used at training time (bundle["norm"]). Bundles trained before that
+    fix have no saved values and use a legacy approximation (raw / 0.5).
+    Works on a single number or on an array.
+    """
+    norm = bundle.get("norm") or {}
+    lo, hi = norm.get("if_min"), norm.get("if_max")
+    if lo is not None and hi is not None and hi > lo:
+        return np.clip((raw - lo) / (hi - lo), 0.0, 1.0)
+    return np.clip(raw / 0.5, 0.0, 1.0)
+
+def _risk_label(score, short=False):
+    if score >= 0.65:
+        return "🔴 High"
+    if score >= 0.40:
+        return "🟡 Med" if short else "🟡 Medium"
+    return "🟢 Low"
+
+def _score_anomaly(bundle, feature_dict):
+    """Isolation-Forest-only risk indicator for ONE customer."""
+    if bundle is None:
+        return {"score": 0.0, "risk": "⚪ Unknown", "is_anomaly": False,
+                "is_high_return": False, "error": True}
     try:
         cols     = bundle["cols_used"]
         scaler   = bundle["scaler"]
         if_model = bundle["isolation_forest"]
         thresh   = bundle.get("thresholds", {})
         row      = pd.DataFrame([{c: feature_dict.get(c, FEATURE_DEFAULTS.get(c, 0)) for c in cols}])
-        X        = scaler.transform(row.fillna(0).values.astype(np.float32))
+        X        = scaler.transform(row.fillna(0))
         raw      = float(-if_model.decision_function(X)[0])
-        score    = float(np.clip(raw / 0.5, 0, 1))
-        risk     = "🔴 High" if score >= 0.65 else ("🟡 Medium" if score >= 0.40 else "🟢 Low")
+        score    = float(_normalise_if_score(raw, bundle))
         return {
             "score":          round(score, 4),
-            "risk":           risk,
+            "risk":           _risk_label(score),
             "is_anomaly":     score >= thresh.get("anomaly_score", 0.50),
-            "is_high_return": (feature_dict.get("Return_Rate", 0) > thresh.get("return_rate", 0.30)
-                               and score > 0.40),
+            "is_high_return": bool(feature_dict.get("Return_Rate", 0) > thresh.get("return_rate", 0.30)
+                                   and score > thresh.get("high_return_min", 0.40)),
+            "error":          False,
         }
     except Exception:
-        return {"score": 0.0, "risk": "🟢 Low", "is_anomaly": False}
+        logger.exception("Anomaly scoring failed")
+        return {"score": 0.0, "risk": "⚪ Unknown", "is_anomaly": False,
+                "is_high_return": False, "error": True}
+
+def _score_anomaly_batch(bundle, df):
+    """Isolation-Forest-only scores for MANY customers (vectorised)."""
+    try:
+        cols = bundle["cols_used"]
+        X = df.reindex(columns=cols)
+        for c in cols:
+            X[c] = X[c].fillna(FEATURE_DEFAULTS.get(c, 0))
+        raw = -bundle["isolation_forest"].decision_function(bundle["scaler"].transform(X))
+        return np.asarray(_normalise_if_score(raw, bundle), dtype=float)
+    except Exception:
+        logger.exception("Batch anomaly scoring failed")
+        return np.full(len(df), np.nan)
 
 def _get_recommendations(ar_bundle, product_query, top_n=5):
     if ar_bundle is None or not product_query:
@@ -296,10 +416,12 @@ def _get_recommendations(ar_bundle, product_query, top_n=5):
     q       = product_query.upper()
     if q in lookup:
         return lookup[q][:top_n]
-    matches = [k for k in lookup if q in k]
+    matches = [k for k in lookup
+               if isinstance(k, str) and not k.startswith("frozenset") and q in k]
     return lookup[matches[0]][:top_n] if matches else []
 
 def _batch_predict(model, df):
+    df = df.copy()                                   # never modify the caller's table
     for col in FEATURE_COLS:
         if col not in df.columns:
             df[col] = FEATURE_DEFAULTS.get(col, 0.0)
@@ -325,22 +447,44 @@ def _shap_fig(model, row):
         shap.plots.waterfall(exp[0], max_display=12, show=False)
         plt.tight_layout()
         return fig
-    except Exception:
+    except Exception as e:
+        logger.exception("SHAP chart failed")
+        st.caption(f"SHAP chart unavailable ({type(e).__name__}).")
         return None
 
-def _kpi(label, value, sub="", accent="#5C4DB1"):
+
+# ── presentation helpers ─────────────────────────────────────────────────────
+
+def _banner(title, subtitle, key):
+    c1, c2 = THEME[key]
     st.markdown(
-        f'<div class="kpi-card" style="border-left-color:{accent}">'
+        f'<div class="banner" style="background:linear-gradient(120deg,{c1} 0%,{c2} 100%)">'
+        f'<div class="banner-title">{title}</div>'
+        f'<div class="banner-sub">{subtitle}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+def _section(title, key_or_colour):
+    colour = THEME[key_or_colour][0] if key_or_colour in THEME else key_or_colour
+    st.markdown(
+        f'<div class="sec"><span class="bar" style="background:{colour}"></span>{title}</div>',
+        unsafe_allow_html=True,
+    )
+
+def _kpi(label, value, sub="", accent="#6C5CE7"):
+    st.markdown(
+        f'<div class="kpi-card" style="border-top-color:{accent}">'
         f'<div class="label">{label}</div>'
-        f'<div class="value">{value}</div>'
+        f'<div class="value" style="color:{accent}">{value}</div>'
         f'{"<div class=sub>" + sub + "</div>" if sub else ""}'
         f'</div>',
         unsafe_allow_html=True,
     )
 
-def _result_card(title, value, sub="", accent="#5C4DB1"):
+def _result_card(title, value, sub="", accent="#6C5CE7"):
     st.markdown(
-        f'<div class="result-card">'
+        f'<div class="result-card" style="background:linear-gradient(135deg,{accent}22 0%,#FFFFFF 70%);'
+        f'border-left:6px solid {accent}">'
         f'<div class="card-title">{title}</div>'
         f'<div class="card-value" style="color:{accent}">{value}</div>'
         f'{"<div class=card-sub>" + sub + "</div>" if sub else ""}'
@@ -362,11 +506,13 @@ model          = clv_bundle["model"]
 # Sidebar
 # =============================================================================
 with st.sidebar:
-    st.markdown("## Customer Intelligence")
-    st.markdown("##### Platform v3.1.0")
-    st.markdown("<hr style='border-color:#1e2d4a;margin:12px 0'>", unsafe_allow_html=True)
+    st.markdown(
+        '<div class="side-title">Customer<br>Intelligence</div>'
+        '<span class="side-ver">Platform v3.3.0</span>',
+        unsafe_allow_html=True,
+    )
 
-    st.markdown("**Models**")
+    st.markdown('<div class="side-head">Models</div>', unsafe_allow_html=True)
     bundles = [
         ("CLV Predictor",         clv_bundle),
         ("K-Means Segmentation",  seg_bundle),
@@ -375,35 +521,43 @@ with st.sidebar:
         ("Association Rules",     ar_bundle),
     ]
     for name, b in bundles:
+        css  = "ok" if b else "wait"
         icon = "✅" if b else "⏳"
-        st.markdown(f"<small>{icon} {name}</small>", unsafe_allow_html=True)
+        st.markdown(f'<div class="side-chip {css}">{icon} {name}</div>', unsafe_allow_html=True)
 
-    st.markdown("<hr style='border-color:#1e2d4a;margin:12px 0'>", unsafe_allow_html=True)
-    st.markdown("**CLV Tiers**")
-    st.markdown("🐋 **Whale** — highest value")
-    st.markdown("💰 **Mid** — medium value")
-    st.markdown("📉 **Low** — low value")
-    st.markdown("💤 **Churned** — zero spend")
-
-    st.markdown("<hr style='border-color:#1e2d4a;margin:12px 0'>", unsafe_allow_html=True)
-    v = clv_bundle.get("version", "?")
-    t = clv_bundle.get("timestamp", "unknown")
+    st.markdown('<div class="side-head">CLV Tiers</div>', unsafe_allow_html=True)
     st.markdown(
-        f"<small style='color:#556070'>"
-        f"Model v{v} · {t[:10] if t != 'unknown' else '?'}<br>"
-        f"Dollar R² = 0.581"
-        f"</small>",
+        '<span class="tier" style="background:#6C5CE7">🐋 Whale</span>'
+        '<span class="tier" style="background:#2F80ED">💰 Mid</span>'
+        '<span class="tier" style="background:#F97316">📉 Low</span>'
+        '<span class="tier" style="background:#E63946">💤 Churned</span>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f'<div class="side-foot">Whale ≥ &#36;{SEGMENT_P80:,.0f} · Mid ≥ &#36;{SEGMENT_P20:,.0f} · Low > &#36;0 · Churned = &#36;0</div>',
+        unsafe_allow_html=True,
+    )
+
+    v = clv_bundle.get("version", "?")
+    t = str(clv_bundle.get("timestamp", "unknown"))
+    st.markdown(
+        f'<div class="side-foot">Model v{v} · {t[:10] if t != "unknown" else "?"}</div>',
         unsafe_allow_html=True,
     )
 
 # =============================================================================
 # Page header
 # =============================================================================
-st.markdown("## 🛍️ Customer Intelligence Platform")
 st.markdown(
-    "<p style='color:#8892a4;margin-top:-12px;margin-bottom:20px'>"
-    "Unified CLV prediction · Behavioural segmentation · Anomaly detection · Product recommendations"
-    "</p>",
+    '<div class="app-title">🛍️ Customer Intelligence Platform</div>'
+    '<div class="app-sub">One platform for customer value, behaviour, risk and products</div>'
+    '<div>'
+    '<span class="chip" style="background:#6C5CE7">CLV prediction</span>'
+    '<span class="chip" style="background:#0F9D9A">Behavioural segmentation</span>'
+    '<span class="chip" style="background:#F2545B">Anomaly detection</span>'
+    '<span class="chip" style="background:#F97316">Product recommendations</span>'
+    '<span class="chip" style="background:#2F80ED">Batch scoring</span>'
+    '</div>',
     unsafe_allow_html=True,
 )
 
@@ -423,15 +577,22 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 # TAB 1 — UNIFIED CUSTOMER INTELLIGENCE
 # ═════════════════════════════════════════════════════════════════════════════
 with tab1:
+    _banner("🔮 Customer Intelligence",
+            "Enter a customer profile and get the predicted 90-day value, segment and anomaly risk in one click.",
+            "intel")
 
-    st.markdown("#### Customer Profile")
-    st.caption("Adjust the key inputs. All 5 models run on a single click.")
+    _section("Customer profile", "intel")
+    st.caption(
+        "Enter the customer's features by hand — all 16 are inputs (none are derived from the others), "
+        "so use a realistic combination. One click runs the CLV model, the segment model and the "
+        "anomaly model; SHAP explains the CLV."
+    )
 
     # ── Primary inputs (always visible) ──────────────────────────────────────
     p1, p2, p3 = st.columns(3)
     with p1:
-        recency   = st.slider("Recency (days since first purchase)", 1, 730, 180, 10)
-        frequency = st.slider("Frequency (invoices)", 1, 100, 8, 1)
+        recency   = st.slider("Recency (days between first and last purchase)", 1, 730, 180, 10)
+        frequency = st.slider("Frequency (repeat-purchase days)", 1, 100, 8, 1)
     with p2:
         monetary    = st.slider("Monetary — avg order value ($)", 10.0, 5000.0, 450.0, 10.0)
         days_since  = st.slider("Days since last purchase", 1, 365, 45, 1)
@@ -458,11 +619,12 @@ with tab1:
 
     analyze_btn = st.button(
         "🚀 Run Intelligence Analysis",
-        type="primary", use_container_width=True
+        type="primary", width="stretch"
     )
 
+    # Keep the inputs of the last click, so the report does not vanish when a slider moves
     if analyze_btn:
-        overrides = {
+        st.session_state["report_inputs"] = {
             "Recency": float(recency), "Frequency": float(frequency),
             "Monetary": float(monetary), "Return_Rate": float(return_rate),
             "Days_Since_Purchase": float(days_since), "Max_Single_Order": float(max_order),
@@ -472,6 +634,10 @@ with tab1:
             "Prob_Alive": float(prob_alive), "Prob_Pred_Txn": float(prob_txn),
             "Prob_Pred_Val": float(prob_val), "Visit_Diversity": float(visit_div),
         }
+
+    overrides = st.session_state.get("report_inputs")
+
+    if overrides:
         row = _build_row(overrides)
 
         # ── Run all models ────────────────────────────────────────────────────
@@ -480,8 +646,8 @@ with tab1:
         cluster_id, seg_name  = _assign_cluster(row, seg_bundle)
         anomaly_result        = _score_anomaly(anomaly_bundle, overrides)
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("#### Intelligence Report")
+        _section("Intelligence report", "intel")
+        st.caption("Shows the inputs of your last click on “Run Intelligence Analysis”. Click it again after changing sliders.")
 
         # ── 4 result cards ────────────────────────────────────────────────────
         rc1, rc2, rc3, rc4 = st.columns(4)
@@ -489,8 +655,8 @@ with tab1:
             _result_card(
                 "Predicted 90-Day CLV",
                 f"${clv_result['dollar']:,.2f}",
-                f"Range: ${clv_result['low']:,.0f} – ${clv_result['high']:,.0f}",
-                accent=tcolor,
+                f"Indicative range (±15%): ${clv_result['low']:,.0f} – ${clv_result['high']:,.0f}",
+                accent="#6C5CE7",
             )
         with rc2:
             _result_card(
@@ -500,7 +666,7 @@ with tab1:
                 accent=tcolor,
             )
         with rc3:
-            seg_color = SEG_COLOURS.get(seg_name, "#5C4DB1")
+            seg_color = SEG_COLOURS.get(seg_name, "#0F9D9A")
             _result_card(
                 "Behavioural Segment",
                 seg_name if seg_name != "Unknown" else "—",
@@ -508,32 +674,33 @@ with tab1:
                 accent=seg_color,
             )
         with rc4:
-            risk_color = RISK_COLOURS.get(anomaly_result["risk"], "#2A9D8F")
+            risk_color = RISK_COLOURS.get(anomaly_result["risk"], "#10B981")
+            score_text = ("Score unavailable (see server log)" if anomaly_result.get("error")
+                          else f"Score: {anomaly_result['score']:.3f}  [0 = normal, 1 = extreme]")
             _result_card(
                 "Anomaly Risk",
                 anomaly_result["risk"],
-                f"Score: {anomaly_result['score']:.3f}  [0 = normal, 1 = extreme]",
+                score_text,
                 accent=risk_color,
             )
 
         # ── Business flags ────────────────────────────────────────────────────
-        st.markdown("<div style='margin-top:10px'>", unsafe_allow_html=True)
         flags = {
-            "🐋 Whale":          (clv_result["dollar"] >= SEGMENT_P80,  "#5C4DB1"),
-            "⚠️ Anomalous":      (anomaly_result.get("is_anomaly", False), "#E63946"),
-            "🔁 High Return":    (anomaly_result.get("is_high_return", False), "#F4A261"),
-            "💤 Churn Risk":     (clv_result["dollar"] < 10,             "#E63946"),
-            "📈 Growth Signal":  (frequency >= 5 and monetary >= 200,    "#2A9D8F"),
+            "🐋 Whale":          (clv_result["dollar"] >= SEGMENT_P80,  "#6C5CE7"),
+            "⚠️ Anomalous":      (anomaly_result.get("is_anomaly", False), "#F2545B"),
+            "🔁 High Return":    (anomaly_result.get("is_high_return", False), "#F97316"),
+            "💤 Churn Risk":     (clv_result["dollar"] < 10,             "#E11D48"),
+            "📈 Growth Signal":  (overrides["Frequency"] >= 5 and overrides["Monetary"] >= 200, "#0F9D9A"),
         }
         pills = "".join([
-            f'<span class="flag-pill" style="background:{"" + c + "cc" if v else "#1e2d4a"};'
-            f'color:{"white" if v else "#556070"}">{k}</span>'
+            f'<span class="flag-pill" style="background:{c};color:#fff;box-shadow:0 3px 8px {c}55">{k}</span>'
+            if v else
+            f'<span class="flag-pill" style="background:#ECEFF6;color:#9AA3B5">{k}</span>'
             for k, (v, c) in flags.items()
         ])
         st.markdown(
-            f'<div style="margin:8px 0 16px 0"><span style="color:#8892a4;'
-            f'font-size:0.75rem;text-transform:uppercase;letter-spacing:0.08em">'
-            f'Business Flags</span><br><br>{pills}</div>',
+            f'<div style="margin:14px 0 6px 0"><div class="flags-label">Business flags</div>'
+            f'<div style="margin-top:6px">{pills}</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -542,11 +709,15 @@ with tab1:
         # ── SHAP + Feature profile ────────────────────────────────────────────
         shap_col, feat_col = st.columns([3, 2])
         with shap_col:
-            st.markdown("##### Why this CLV? — SHAP")
+            _section("Why this CLV? — SHAP", "intel")
+            st.caption(
+                "Explains the spend amount if the customer spends. The final CLV also takes into "
+                "account the probability that the customer spends at all."
+            )
             if SHAP_AVAILABLE:
                 fig = _shap_fig(model, row)
                 if fig:
-                    st.pyplot(fig, use_container_width=True)
+                    st.pyplot(fig)
                     plt.close(fig)
                 else:
                     st.info("SHAP waterfall unavailable for this model type.")
@@ -554,75 +725,85 @@ with tab1:
                 st.warning("Install `shap` to enable feature explanations.")
 
         with feat_col:
-            st.markdown("##### Feature Profile")
+            _section("Feature profile", "intel")
             feat_df = row.T.rename(columns={0: "Value"}).round(4)
             feat_df["Type"] = feat_df.index.map(lambda x:
                 "RFM" if x in ["Recency", "Frequency", "Monetary"]
                 else ("Behavioural" if x in ["Return_Rate", "Avg_Basket_Size", "Unique_Products"]
                 else "Derived"))
-            st.dataframe(feat_df, use_container_width=True, height=400)
+            st.dataframe(feat_df, width="stretch", height=400)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
 # TAB 2 — SEGMENTATION LAB
 # ═════════════════════════════════════════════════════════════════════════════
 with tab2:
-    st.markdown("#### Segmentation Lab")
-    st.caption("Statistical cluster analysis — how k=2 was selected and what each segment means.")
+    _banner("📊 Segmentation Lab",
+            "How the number of customer segments was chosen, and what each segment means.",
+            "seg")
 
     # ── k-selection table ─────────────────────────────────────────────────────
     rs_metrics_df = load_csv("richer_seg_metrics.csv")
-    if rs_metrics_df is not None:
-        st.markdown("**K-Selection Results**")
+    cols_show = ["k", "silhouette", "davies_bouldin", "calinski_harabasz", "composite_score"]
+    if rs_metrics_df is not None and set(cols_show).issubset(rs_metrics_df.columns):
+        _section("K-selection results", "seg")
 
         def _hl(row):
             is_best = row["composite_score"] == rs_metrics_df["composite_score"].max()
-            return ["background-color:#2A9D8F18;font-weight:700" if is_best else "" for _ in row]
+            return ["background-color:#0F9D9A22;font-weight:700" if is_best else "" for _ in row]
 
-        cols_show = ["k", "silhouette", "davies_bouldin", "calinski_harabasz", "composite_score"]
         styled = (rs_metrics_df[cols_show].style
                   .apply(_hl, axis=1)
                   .format({"silhouette": "{:.4f}", "davies_bouldin": "{:.4f}",
                            "calinski_harabasz": "{:.0f}", "composite_score": "{:.4f}"}))
-        st.dataframe(styled, use_container_width=True)
-        st.info("k=2 has the highest composite score. Silhouette drops from 0.53 → 0.35 as k increases — splitting further adds noise, not insight.")
+        st.dataframe(styled, width="stretch")
+
+        _sorted  = rs_metrics_df.sort_values("k")
+        best_k   = int(rs_metrics_df.loc[rs_metrics_df["composite_score"].idxmax(), "k"])
+        st.info(
+            f"k={best_k} has the highest composite score "
+            f"(50% silhouette, 25% Davies-Bouldin, 25% Calinski-Harabasz, each rescaled across the k values tested). "
+            f"Silhouette goes from {_sorted['silhouette'].iloc[0]:.2f} at k={int(_sorted['k'].iloc[0])} "
+            f"to {_sorted['silhouette'].iloc[-1]:.2f} at k={int(_sorted['k'].iloc[-1])}."
+        )
 
     k_plot = _img("rs_k_comparison.png")
     if k_plot:
-        st.image(str(k_plot), caption="Metrics across k=2..5 — dashed line marks optimal k",
-                 use_container_width=True)
+        st.image(str(k_plot), caption="Metrics across k — dashed line marks the selected k",
+                 width="stretch")
 
-    st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-    st.markdown("**Cluster Visualisations**")
+    _section("Cluster visualisations", "seg")
 
     c1, c2 = st.columns(2)
     with c1:
         p = _img("seg_umap.png") or _img("rs_umap_5seg.png")
-        if p: st.image(str(p), caption="UMAP — Cluster Map", use_container_width=True)
+        if p: st.image(str(p), caption="UMAP — Cluster Map", width="stretch")
     with c2:
         p = _img("seg_clv_heatmap.png")
-        if p: st.image(str(p), caption="Segment × CLV Tier Heatmap", use_container_width=True)
+        if p: st.image(str(p), caption="Segment × CLV Tier Heatmap", width="stretch")
 
     c3, c4 = st.columns(2)
     with c3:
         p = _img("rs_segment_profiles.png") or _img("seg_cluster_profiles.png")
-        if p: st.image(str(p), caption="Feature Profiles per Segment", use_container_width=True)
+        if p: st.image(str(p), caption="Feature Profiles per Segment", width="stretch")
     with c4:
         p = _img("rs_clv_by_segment.png")
-        if p: st.image(str(p), caption="CLV Distribution per Segment", use_container_width=True)
+        if p: st.image(str(p), caption="CLV Distribution per Segment", width="stretch")
 
-    st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-    st.markdown("**Segment Business Summary**")
+    _section("Segment business summary", "seg")
     cust_df = load_csv("customer_segments.csv")
     if cust_df is not None and "Segment_Name" in cust_df.columns:
-        clv_col = next((c for c in ["CLV_Predicted_90d", "Predicted_CLV", "Monetary"]
+        clv_col = next((c for c in ["CLV_Predicted_90d", "Predicted_CLV"]
                         if c in cust_df.columns), None)
         if clv_col:
             summary = (cust_df.groupby("Segment_Name")[clv_col]
                        .agg(N="count", Avg_CLV="mean", Total_CLV="sum")
                        .reset_index())
             summary["Revenue_%"] = (summary["Total_CLV"] / summary["Total_CLV"].sum() * 100).round(1)
-            st.dataframe(summary.round(2), use_container_width=True)
+            st.caption("Share of the PREDICTED 90-day CLV of the test customers.")
+            st.dataframe(summary.round(2), width="stretch")
+        else:
+            st.info("customer_segments.csv has no predicted-CLV column.")
 
     with st.expander("More visualisations", expanded=False):
         for fname, cap in [
@@ -635,67 +816,69 @@ with tab2:
             ("seg_elbow_silhouette.png","Elbow + Silhouette"),
         ]:
             p = _img(fname)
-            if p: st.image(str(p), caption=cap, use_container_width=True)
+            if p: st.image(str(p), caption=cap, width="stretch")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
 # TAB 3 — ANOMALY DETECTION
 # ═════════════════════════════════════════════════════════════════════════════
 with tab3:
-    st.markdown("#### Anomaly Detection")
+    _banner("🚨 Anomaly Detection",
+            "Customers whose behaviour looks unusual, found with an Isolation Forest and an autoencoder.",
+            "anom")
 
     if anomaly_bundle is None:
         st.warning("⏳ Run `run_anomaly_pipeline()` in segmentation.ipynb first.")
     else:
         m = anomaly_bundle.get("metrics", {})
         k1, k2, k3, k4 = st.columns(4)
-        with k1: _kpi("Total Customers",   f"{m.get('n_total',0):,}")
+        with k1: _kpi("Total Customers",   f"{m.get('n_total',0):,}", accent="#6C5CE7")
         with k2: _kpi("Anomalies Flagged", f"{m.get('n_anomaly',0):,}",
-                       f"{m.get('pct_anomaly',0):.1f}% of fleet", "#E63946")
-        with k3: _kpi("High-Return Flags", f"{m.get('n_high_return',0):,}")
-        with k4: _kpi("Whale Anomalies",   f"{m.get('n_whale_anomaly',0):,}")
+                       f"{m.get('pct_anomaly',0):.1f}% of customers", "#F2545B")
+        with k3: _kpi("High-Return Flags", f"{m.get('n_high_return',0):,}", accent="#F97316")
+        with k4: _kpi("Whale Anomalies",   f"{m.get('n_whale_anomaly',0):,}", accent="#0F9D9A")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Score Distributions**")
+        _section("Score distributions", "anom")
         r1, r2 = st.columns(2)
         with r1:
             p = _img("anomaly_score_distribution.png")
-            if p: st.image(str(p), caption="Score Distribution + Threshold", use_container_width=True)
+            if p: st.image(str(p), caption="Score Distribution + Threshold", width="stretch")
         with r2:
             p = _img("anomaly_feature_importance.png")
-            if p: st.image(str(p), caption="Feature Importance", use_container_width=True)
+            if p: st.image(str(p), caption="Feature Importance", width="stretch")
 
         r3, r4 = st.columns(2)
         with r3:
             p = _img("anomaly_umap.png")
-            if p: st.image(str(p), caption="UMAP — Anomaly Map", use_container_width=True)
+            if p: st.image(str(p), caption="UMAP — Anomaly Map", width="stretch")
         with r4:
             p = _img("anomaly_return_flags.png")
-            if p: st.image(str(p), caption="Return Rate vs Anomaly Score", use_container_width=True)
+            if p: st.image(str(p), caption="Return Rate vs Anomaly Score", width="stretch")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Top Flagged Customers**")
+        _section("Top flagged customers", "anom")
+        st.caption("Offline scores from the training run (Isolation Forest + autoencoder ensemble when available).")
         adf = load_csv("anomaly_scores.csv")
         if adf is not None:
-            show_cols = [c for c in ["Anomaly_Score", "IF_Score", "AE_Score",
+            show_cols = [c for c in ["CustomerID", "Anomaly_Score", "IF_Score", "AE_Score",
                                      "is_anomaly", "is_high_return", "is_suspicious",
                                      "Recency", "Frequency", "Monetary", "Return_Rate"]
                          if c in adf.columns]
             top50 = adf.nlargest(50, "Anomaly_Score")[show_cols]
             def _cs(v):
                 if isinstance(v, (int, float)):
-                    if v >= 0.65: return "background-color:#E6394633"
-                    if v >= 0.50: return "background-color:#F4A26133"
+                    if v >= 0.65: return "background-color:#F2545B33"
+                    if v >= 0.50: return "background-color:#F9731633"
                 return ""
-            st.dataframe(top50.style.map(_cs, subset=["Anomaly_Score"]),
-                         use_container_width=True, height=360)
+            _sty = top50.style
+            _apply = getattr(_sty, "map", None) or _sty.applymap     # pandas >= 2.1 uses .map
+            st.dataframe(_apply(_cs, subset=["Anomaly_Score"]), width="stretch", height=360)
             buf = io.StringIO()
             top50.to_csv(buf, index=False)
             st.download_button("⬇️ Download CSV", buf.getvalue().encode(),
                                "anomaly_top50.csv", "text/csv")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Score a Single Customer**")
+        _section("Score a single customer", "anom")
+        st.caption("Live scoring uses the Isolation Forest only (the autoencoder is used in the offline analysis).")
         cols_u = anomaly_bundle.get("cols_used", list(FEATURE_DEFAULTS.keys())[:12])
         sc1, sc2, sc3 = st.columns(3)
         fi = {}
@@ -715,57 +898,55 @@ with tab3:
                                               float(dv), float(sv), key=f"a_{col}")
 
         if st.button("Calculate Anomaly Score", type="primary",
-                     use_container_width=True, key="ascore_btn"):
+                     width="stretch", key="ascore_btn"):
             res = _score_anomaly(anomaly_bundle, fi)
-            rc  = RISK_COLOURS.get(res["risk"], "#2A9D8F")
+            rc  = RISK_COLOURS.get(res["risk"], "#10B981")
             x1, x2, x3 = st.columns(3)
             with x1:
-                st.markdown(
-                    f'<div class="result-card" style="text-align:center">'
-                    f'<div class="card-title">Risk Level</div>'
-                    f'<div class="card-value" style="color:{rc}">{res["risk"]}</div>'
-                    f'</div>', unsafe_allow_html=True)
-            x2.metric("Anomaly Score", f"{res['score']:.4f}")
-            x3.metric("Status", "⚠️ Flagged" if res["is_anomaly"] else "✅ Normal")
+                _result_card("Risk Level", res["risk"], accent=rc)
+            x2.metric("Anomaly Score", "n/a" if res.get("error") else f"{res['score']:.4f}")
+            x3.metric("Status", "❔ Unknown" if res.get("error")
+                      else ("⚠️ Flagged" if res["is_anomaly"] else "✅ Normal"))
 
-            if res["is_anomaly"]:
+            if res.get("error"):
+                st.warning("The score could not be computed. Check the server log for details.")
+            elif res["is_anomaly"]:
                 st.error("This customer is flagged — review transaction history.")
             else:
-                st.success("Customer behaviour is within normal range.")
+                st.success("Customer behaviour is within the normal range.")
 
         with st.expander("Model details", expanded=False):
             p = _img("anomaly_reconstruction_error.png")
-            if p: st.image(str(p), caption="Autoencoder Training Loss", use_container_width=True)
+            if p: st.image(str(p), caption="Autoencoder training loss (offline analysis only)", width="stretch")
             p = _img("anomaly_top_customers.png")
-            if p: st.image(str(p), caption="Top 20 Anomaly Profiles", use_container_width=True)
+            if p: st.image(str(p), caption="Top 20 Anomaly Profiles", width="stretch")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
 # TAB 4 — PRODUCT INTELLIGENCE
 # ═════════════════════════════════════════════════════════════════════════════
 with tab4:
-    st.markdown("#### Product Intelligence — Association Rules")
-    st.caption("FP-Growth market basket analysis on 400K transactions.")
+    _banner("🛒 Product Intelligence",
+            "Which products are bought together? FP-Growth market-basket rules on customer transactions.",
+            "prod")
 
     if ar_bundle is None:
         st.warning("⏳ Run `run_association_rules_pipeline()` first.")
     else:
         arm = ar_bundle.get("metrics", {})
         k1, k2, k3, k4 = st.columns(4)
-        with k1: _kpi("Total Rules",        f"{arm.get('n_rules_total',0):,}")
-        with k2: _kpi("Products with Recs", f"{arm.get('n_products_with_recs',0):,}")
-        with k3: _kpi("Avg Lift",           f"{arm.get('avg_lift',0):.2f}×", accent="#2A9D8F")
-        with k4: _kpi("Max Lift",           f"{arm.get('max_lift',0):.2f}×", accent="#2A9D8F")
+        with k1: _kpi("Total Rules",        f"{arm.get('n_rules_total',0):,}", accent="#F97316")
+        with k2: _kpi("Products with Recs", f"{arm.get('n_products_with_recs',0):,}", accent="#F59E0B")
+        with k3: _kpi("Avg Lift",           f"{arm.get('avg_lift',0):.2f}×", accent="#0F9D9A")
+        with k4: _kpi("Max Lift",           f"{arm.get('max_lift',0):.2f}×", accent="#6C5CE7")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Cross-Sell Recommendation Engine**")
-        st.caption("Enter a product name (partial match supported).")
+        _section("Cross-sell recommendation engine", "prod")
+        st.caption("Enter a product name (partial match supported). Up to 5 suggestions are stored per product.")
 
         lookup = ar_bundle.get("lookup", {})
         # Only show clean single-product keys (not frozensets)
-        clean_samples = [k for k in lookup.keys()
-                         if isinstance(k, str) and not k.startswith("frozenset")][:5]
-        samples = clean_samples
+        samples = [k for k in lookup.keys()
+                   if isinstance(k, str) and not k.startswith("frozenset")][:5]
 
         col_in, col_n = st.columns([3, 1])
         with col_in:
@@ -774,7 +955,7 @@ with tab4:
                 key="ar_input", label_visibility="collapsed"
             )
         with col_n:
-            top_n = st.selectbox("Top N", [3, 5, 10], index=1, label_visibility="collapsed")
+            top_n = st.selectbox("Top N", [3, 5], index=1, label_visibility="collapsed")
 
         if samples:
             st.caption(f"Try: {' · '.join(samples[:5])}")
@@ -783,47 +964,47 @@ with tab4:
             recs = _get_recommendations(ar_bundle, product_input, top_n)
             if recs:
                 st.markdown(f"**Recommendations for '{product_input.upper()}'**")
+                rec_colours = ["#F97316", "#0F9D9A", "#6C5CE7", "#2F80ED", "#F2545B"]
                 for i, r in enumerate(recs):
                     lift_val = r.get("lift", 0)
-                    lcolor   = "#2A9D8F" if lift_val > 5 else ("#F4A261" if lift_val > 2 else "#8892a4")
+                    lcolor   = "#0F9D9A" if lift_val > 5 else ("#F97316" if lift_val > 2 else "#6B7690")
+                    bcolor   = rec_colours[i % len(rec_colours)]
                     st.markdown(
-                        f'<div class="rec-item">'
+                        f'<div class="rec-item" style="border-left-color:{bcolor}">'
                         f'<div class="rec-name">#{i+1} &nbsp; {r["product"][:55]}</div>'
                         f'<div class="rec-stats">'
                         f'Confidence {r.get("confidence",0)*100:.1f}% &nbsp;·&nbsp; '
-                        f'<span style="color:{lcolor}">Lift {lift_val:.2f}×</span> &nbsp;·&nbsp; '
+                        f'<span style="color:{lcolor};font-weight:800">Lift {lift_val:.2f}×</span> &nbsp;·&nbsp; '
                         f'Support {r.get("support",0)*100:.1f}%'
                         f'</div></div>',
                         unsafe_allow_html=True,
                     )
             else:
-                st.warning(f"No results for '{product_input}'. Try: HEART, WHITE, RED, CANDLE.")
+                st.warning(f"No results for '{product_input}'. Try one of the product names listed above.")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Rule Analysis**")
+        _section("Rule analysis", "prod")
         p1, p2 = st.columns(2)
         with p1:
             p = _img("ar_support_confidence.png")
-            if p: st.image(str(p), caption="Support vs Confidence", use_container_width=True)
+            if p: st.image(str(p), caption="Support vs Confidence", width="stretch")
             else: st.info("Run association rules pipeline to generate plots.")
         with p2:
             p = _img("ar_lift_heatmap.png")
-            if p: st.image(str(p), caption="Lift Matrix — Top 15 Products", use_container_width=True)
+            if p: st.image(str(p), caption="Lift Matrix — Top 15 Products", width="stretch")
 
         p3, p4 = st.columns(2)
         with p3:
             p = _img("ar_top_rules_bar.png")
-            if p: st.image(str(p), caption="Top 20 Rules by Lift", use_container_width=True)
+            if p: st.image(str(p), caption="Top 20 Rules by Lift", width="stretch")
         with p4:
             p = _img("ar_segment_comparison.png")
-            if p: st.image(str(p), caption="Champions vs Loyal Customers", use_container_width=True)
+            if p: st.image(str(p), caption="Product affinity by customer segment", width="stretch")
 
-        st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-        st.markdown("**Full Rules Table**")
+        _section("Full rules table", "prod")
         rules_df = load_csv("association_rules.csv")
         if rules_df is not None:
             st.dataframe(rules_df.sort_values("lift", ascending=False).head(100).round(4),
-                         use_container_width=True, height=320)
+                         width="stretch", height=320)
             buf = io.StringIO()
             rules_df.to_csv(buf, index=False)
             st.download_button("⬇️ Download Rules CSV",
@@ -834,11 +1015,12 @@ with tab4:
 # TAB 5 — BATCH OPERATIONS
 # ═════════════════════════════════════════════════════════════════════════════
 with tab5:
-    st.markdown("#### Batch Operations")
-    st.caption("Upload a customer CSV — CLV prediction, segmentation, and anomaly scoring in one run.")
+    _banner("📂 Batch Operations",
+            "Upload a customer CSV and get CLV, segment and anomaly risk for every customer in one run.",
+            "batch")
 
     uploaded = st.file_uploader(
-        "Upload CSV (any subset of 16 features)", type=["csv"],
+        "Upload CSV (columns named like the 16 model features)", type=["csv"],
         label_visibility="collapsed"
     )
 
@@ -847,57 +1029,60 @@ with tab5:
             df = pd.read_csv(uploaded, encoding="ISO-8859-1")
             st.success(f"Loaded {len(df):,} customers from `{uploaded.name}`")
 
+            missing_cols = [c for c in FEATURE_COLS if c not in df.columns]
+            if missing_cols:
+                st.warning(
+                    f"{len(missing_cols)} of the 16 model features are missing from your file and will be "
+                    f"filled with typical default values: {', '.join(missing_cols)}. "
+                    f"Predictions then reflect those defaults rather than your customers."
+                )
+
             opt1, opt2 = st.columns(2)
             with opt1:
                 run_seg  = st.checkbox("Include segment assignment", value=True)
             with opt2:
-                run_anom = st.checkbox("Include anomaly scoring", value=False)
+                run_anom = st.checkbox("Include anomaly scoring (Isolation Forest only)", value=False)
 
-            if st.button("▶️ Run Batch Analysis", type="primary", use_container_width=True):
+            if st.button("▶️ Run Batch Analysis", type="primary", width="stretch"):
                 with st.spinner("Running…"):
                     result_df, dollar_preds = _batch_predict(model, df)
 
                     if run_seg and seg_bundle is not None:
-                        result_df["K_Segment"] = [
-                            _assign_cluster(
-                                pd.DataFrame([r.to_dict()])[FEATURE_COLS], seg_bundle
-                            )[1]
-                            for _, r in result_df[FEATURE_COLS].iterrows()
-                        ]
+                        result_df["K_Segment"] = _assign_clusters_batch(result_df, seg_bundle)
 
                     if run_anom and anomaly_bundle is not None:
-                        scores = [_score_anomaly(anomaly_bundle, r.to_dict())["score"]
-                                  for _, r in result_df.iterrows()]
+                        scores = _score_anomaly_batch(anomaly_bundle, result_df)
                         result_df["Anomaly_Score"] = np.round(scores, 4)
                         result_df["Risk"] = [
-                            "🔴 High" if s >= 0.65 else ("🟡 Med" if s >= 0.40 else "🟢 Low")
+                            "⚪ Unknown" if np.isnan(s) else _risk_label(s, short=True)
                             for s in scores
                         ]
 
-                st.markdown("<hr class='section-divider'>", unsafe_allow_html=True)
-                st.markdown("**Summary**")
+                _section("Summary", "batch")
                 b1, b2, b3, b4 = st.columns(4)
-                with b1: _kpi("Customers",     f"{len(result_df):,}")
-                with b2: _kpi("Avg CLV",       f"${dollar_preds.mean():,.0f}", accent="#2A9D8F")
-                with b3: _kpi("Total Revenue", f"${dollar_preds.sum():,.0f}", accent="#2A9D8F")
+                with b1: _kpi("Customers",     f"{len(result_df):,}", accent="#2F80ED")
+                with b2: _kpi("Avg CLV",       f"${dollar_preds.mean():,.0f}", accent="#0F9D9A")
+                with b3: _kpi("Total Revenue", f"${dollar_preds.sum():,.0f}", accent="#6C5CE7")
                 with b4: _kpi("Whales",
                                f"{(dollar_preds >= SEGMENT_P80).sum():,}",
                                f"{(dollar_preds >= SEGMENT_P80).mean()*100:.1f}%",
-                               accent="#5C4DB1")
+                               accent="#F97316")
 
-                st.markdown("**Results Preview**")
-                preview = ["CLV_Predicted_90d", "CLV_Low", "CLV_High", "Segment"]
+                _section("Results preview", "batch")
+                id_col  = next((c for c in ["Customer ID", "Customer_ID", "CustomerID"]
+                                if c in result_df.columns), None)
+                preview = ([id_col] if id_col else []) + ["CLV_Predicted_90d", "CLV_Low", "CLV_High", "Segment"]
                 if "K_Segment"     in result_df.columns: preview.append("K_Segment")
                 if "Anomaly_Score" in result_df.columns: preview += ["Anomaly_Score", "Risk"]
-                st.dataframe(result_df[preview].head(50), use_container_width=True)
+                st.dataframe(result_df[preview].head(50), width="stretch")
 
-                st.markdown("**Segment Breakdown**")
+                _section("Segment breakdown", "batch")
                 seg_col = "K_Segment" if "K_Segment" in result_df.columns else "Segment"
                 seg_agg = (result_df.groupby(seg_col)["CLV_Predicted_90d"]
                            .agg(N="count", Avg_CLV="mean", Total_CLV="sum")
                            .reset_index())
                 seg_agg["Revenue_%"] = (seg_agg["Total_CLV"] / seg_agg["Total_CLV"].sum() * 100).round(1)
-                st.dataframe(seg_agg.round(2), use_container_width=True)
+                st.dataframe(seg_agg.round(2), width="stretch")
 
                 buf = io.StringIO()
                 result_df.to_csv(buf, index=False)
@@ -906,9 +1091,10 @@ with tab5:
                     data=buf.getvalue().encode(),
                     file_name="batch_results.csv",
                     mime="text/csv",
-                    use_container_width=True,
+                    width="stretch",
                     type="primary",
                 )
 
         except Exception as e:
-            st.error(f"Error: {e}")
+            logger.exception("Batch analysis failed")
+            st.error(f"Could not process the file ({type(e).__name__}). Check that it is a CSV with numeric feature columns.")

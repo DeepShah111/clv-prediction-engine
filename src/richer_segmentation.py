@@ -126,6 +126,8 @@ SEGMENT_PALETTE = {
     "🐋 Loyal Customers":     "#5C4DB1",
     "💰 Mid-Value Customers": "#2E86AB",
     "👥 Champions":           "#2E86AB",
+    "High-Value Customers":   "#5C4DB1",
+    "Regular Customers":      "#2E86AB",
 }
 
 
@@ -364,8 +366,8 @@ def assign_segment_names(
 
     else:  # k == 2
         by_monetary = profiles[monetary_col].sort_values(ascending=False).index.tolist()
-        names[by_monetary[0]] = "🐋 Loyal Customers"
-        names[by_monetary[1]] = "👥 Champions"
+        names[by_monetary[0]] = "High-Value Customers"
+        names[by_monetary[1]] = "Regular Customers"
 
     # Fill any missing clusters
     for cid in cluster_ids:

@@ -1,0 +1,12 @@
+# Training runs in Colab
+-r requirements-app.txt
+lifetimes
+xgboost
+lightgbm
+lime
+seaborn
+mlflow
+optuna
+umap-learn
+mlxtend
+squarify
